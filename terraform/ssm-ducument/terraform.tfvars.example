@@ -1,0 +1,8 @@
+region          = "ap-south-1"
+artifact_bucket = "tvx-mssql-li-setup"
+
+# Service-account secrets the instances read at run time ({"username":"CORP\svc_sql","password":"..."}).
+secret_arns = [
+  "arn:aws:secretsmanager:ap-south-1:111122223333:secret:sql/svc_sql_nonprod-AbCdEf",
+  "arn:aws:secretsmanager:ap-south-1:111122223333:secret:sql/svc_sql_prod-GhIjKl",
+]
