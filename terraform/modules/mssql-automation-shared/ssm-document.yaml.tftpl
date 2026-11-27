@@ -1,0 +1,113 @@
+schemaVersion: "2.2"
+description: >-
+  MssqlAutomation - uninstall the AMI's pre-installed SQL Server 2022 from C:, re-install it on the standard
+  D: (binaries) / E: (data) / I: (logs) / F: (backups) layout with domain service accounts, create the backup
+  Agent jobs and validate. The scripts are pulled from s3://${bucket}/${package_prefix}/ on every invocation;
+  the instance config from s3://${bucket}/${instance_prefix}/<instance-id>.json. Waits for the domain join,
+  idempotent and reboot-aware (exit 3010).
+parameters:
+  PackageS3Url:
+    type: String
+    description: HTTPS URL of the S3 folder holding scripts/, sql/ and config/ (must end with /).
+    default: '${package_s3_url}'
+    allowedPattern: '^https://[a-z0-9.-]+\.s3\.[a-z0-9-]+\.amazonaws\.com/[A-Za-z0-9!_.*()/-]+/$'
+  ConfigS3Url:
+    type: String
+    description: >-
+      Optional HTTPS URL of this instance's config JSON. Leave empty to use
+      s3://${bucket}/${instance_prefix}/<instance-id>.json (instance id read from IMDSv2).
+    default: ''
+    allowedPattern: '^(https://[a-z0-9.-]+\.s3\.[a-z0-9-]+\.amazonaws\.com/[A-Za-z0-9!_.*()/-]+\.json)?$'
+  InstallRoot:
+    type: String
+    default: 'C:\MssqlAutomation'
+    allowedPattern: '^[A-Za-z]:\\[A-Za-z0-9_\\ .-]+$'
+  ExtraArguments:
+    type: String
+    default: ''
+    description: 'Optional switches for Invoke-MssqlSetup.ps1: -Force or -ValidateOnly.'
+    allowedPattern: '^(-Force|-ValidateOnly|)$'
+  ExecutionTimeout:
+    type: String
+    default: '21600'
+    allowedPattern: '^[0-9]{1,6}$'
+mainSteps:
+  # 1. Start from an empty folder so files removed from S3 do not linger on the instance.
+  #    Run state lives in C:\ProgramData\MssqlAutomation, so this is safe on re-runs.
+  - action: aws:runPowerShellScript
+    name: CleanPackageFolder
+    precondition:
+      StringEquals: [platformType, Windows]
+    inputs:
+      timeoutSeconds: '300'
+      runCommand:
+        - |
+          $ErrorActionPreference = 'Stop'
+          $root = '{{ InstallRoot }}'
+          foreach ($d in @('package', 'instance')) {
+              $p = Join-Path $root $d
+              if (Test-Path $p) { Remove-Item -Path $p -Recurse -Force }
+              New-Item -ItemType Directory -Path $p -Force | Out-Null
+          }
+          Write-Host "Prepared $root"
+
+  # 2. Pull the static scripts (scripts/, sql/, config/) from S3 - native SSM download, no tooling needed.
+  - action: aws:downloadContent
+    name: DownloadPackage
+    precondition:
+      StringEquals: [platformType, Windows]
+    inputs:
+      sourceType: S3
+      sourceInfo: '{"path":"{{ PackageS3Url }}"}'
+      destinationPath: '{{ InstallRoot }}\package'
+
+  # 3. Pull this instance's config and run the orchestrator. On exit 3010 the SSM agent reboots the
+  #    instance and runs this step again; the script resumes from its recorded stage.
+  - action: aws:runPowerShellScript
+    name: RunMssqlSetup
+    precondition:
+      StringEquals: [platformType, Windows]
+    inputs:
+      timeoutSeconds: '{{ ExecutionTimeout }}'
+      runCommand:
+        - |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $root      = '{{ InstallRoot }}'
+          $configUrl = '{{ ConfigS3Url }}'
+
+          $tok = Invoke-RestMethod -Method Put -Uri 'http://169.254.169.254/latest/api/token' -UseBasicParsing `
+              -Headers @{ 'X-aws-ec2-metadata-token-ttl-seconds' = '300' }
+          $iid = Invoke-RestMethod -Uri 'http://169.254.169.254/latest/dynamic/instance-identity/document' -UseBasicParsing `
+              -Headers @{ 'X-aws-ec2-metadata-token' = $tok }
+
+          if ($configUrl) {
+              if ($configUrl -notmatch '^https://(.+?)\.s3\.[a-z0-9-]+\.amazonaws\.com/(.+)$') { throw "Unrecognised ConfigS3Url: $configUrl" }
+              $bucket = $Matches[1]; $key = $Matches[2]
+          }
+          else {
+              $bucket = '${bucket}'
+              $key    = '${instance_prefix}/' + $iid.instanceId + '.json'
+          }
+
+          $instDir = Join-Path $root 'instance'
+          New-Item -ItemType Directory -Path $instDir -Force | Out-Null
+          $cfgFile = Join-Path $instDir 'instance.json'
+          Write-Host "Downloading instance config s3://$bucket/$key"
+          if (Get-Command Read-S3Object -ErrorAction SilentlyContinue) {
+              Read-S3Object -BucketName $bucket -Key $key -File $cfgFile -Region $iid.region | Out-Null
+          }
+          else {
+              $aws = (Get-Command aws.exe -ErrorAction SilentlyContinue).Source
+              if (-not $aws) { $aws = 'C:\Program Files\Amazon\AWSCLIV2\aws.exe' }
+              if (-not (Test-Path $aws)) { throw 'Neither AWS Tools for PowerShell nor the AWS CLI is installed.' }
+              & $aws s3 cp "s3://$bucket/$key" $cfgFile --region $iid.region --only-show-errors
+              if ($LASTEXITCODE -ne 0) { throw "Could not download s3://$bucket/$key" }
+          }
+          if (-not (Test-Path $cfgFile)) { throw "Instance config s3://$bucket/$key not found - deploy it with the mssql-instance Terraform module." }
+
+          $script = Get-ChildItem (Join-Path $root 'package') -Recurse -Filter 'Invoke-MssqlSetup.ps1' | Select-Object -First 1
+          if (-not $script) { throw "Invoke-MssqlSetup.ps1 not found under $root\package - check PackageS3Url." }
+          Write-Host "Running $($script.FullName)"
+          & $script.FullName -ConfigPath $cfgFile {{ ExtraArguments }}
+          exit $LASTEXITCODE
