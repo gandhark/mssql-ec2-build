@@ -1,0 +1,76 @@
+{
+  "_comment": "Default standard configuration. Terraform renders a per-instance copy (config/<instance>.json) that overrides these keys. Paths must stay on the drive letters below.",
+
+  "InstanceName": "MSSQLSERVER",
+  "_edition": "Web (nonprod) or Standard (prod). Must match the License Included AMI: checked before the uninstall and again after the install. Empty = accept whatever edition the AMI has.",
+  "ExpectedEdition": "",
+  "SetupMediaPath": "auto",
+  "UpdateSourcePath": "",
+
+  "Features": "auto",
+  "SharedFeatures": "auto",
+  "Collation": "SQL_Latin1_General_CP1_CI_AS",
+  "SecurityMode": "Windows",
+
+  "DomainJoinTimeoutMinutes": 90,
+
+  "Drives": [
+    { "Letter": "D", "Label": "SQL_BIN",    "Purpose": "SQL Server program files and installation binaries", "VolumeId": "" },
+    { "Letter": "E", "Label": "SQL_DATA",   "Purpose": "SQL Server data files (system + user databases, tempdb data)", "VolumeId": "" },
+    { "Letter": "I", "Label": "SQL_LOG",    "Purpose": "SQL Server transaction logs",                    "VolumeId": "" },
+    { "Letter": "F", "Label": "SQL_BACKUP", "Purpose": "SQL Server backups (full / differential / log)", "VolumeId": "" }
+  ],
+  "AllocationUnitSizeKB": 64,
+
+  "Paths": {
+    "InstanceDir":    "D:\\Program Files\\Microsoft SQL Server",
+    "SharedDir":      "D:\\Program Files\\Microsoft SQL Server",
+    "SharedWowDir":   "D:\\Program Files (x86)\\Microsoft SQL Server",
+    "SystemDataDir":  "E:\\MSSQL",
+    "UserDataDir":    "E:\\MSSQL\\Data",
+    "UserLogDir":     "I:\\MSSQL\\Log",
+    "TempDbDataDir":  "E:\\MSSQL\\TempDB",
+    "TempDbLogDir":   "I:\\MSSQL\\TempDBLog",
+    "BackupDir":      "F:\\MSSQL\\Backup"
+  },
+
+  "_accounts": "Use a Secrets Manager secret {\"username\":\"CORP\\\\svc_sql\",\"password\":\"...\"} OR a gMSA name ending in $ (no password).",
+  "ServiceAccountSecretId": "",
+  "ServiceAccountName": "",
+  "AgentAccountSecretId": "",
+  "AgentAccountName": "",
+  "SaPasswordSecretId": "",
+  "SysAdminAccounts": [],
+  "KeepSystemAsSysAdmin": true,
+  "RegisterSpn": false,
+
+  "TempDbFileCount": 0,
+  "TempDbFileSizeMB": 1024,
+  "TempDbFileGrowthMB": 512,
+  "TempDbLogFileSizeMB": 1024,
+
+  "MaxServerMemoryMB": 0,
+  "MaxDop": 0,
+  "CostThresholdForParallelism": 50,
+  "ErrorLogCount": 30,
+  "TcpPort": 1433,
+  "OpenFirewall": true,
+
+  "Backup": {
+    "FullFrequency": "Weekly",
+    "FullDayOfWeek": "Sunday",
+    "FullStartTime": "003000",
+    "DiffStartTime": "003000",
+    "LogIntervalMinutes": 15,
+    "CleanupStartTime": "050000",
+    "RetentionDaysFull": 14,
+    "RetentionDaysDiff": 7,
+    "RetentionDaysLog": 3,
+    "JobOwner": "sa"
+  },
+
+  "Report": {
+    "S3Uri": "",
+    "TagInstance": true
+  }
+}
