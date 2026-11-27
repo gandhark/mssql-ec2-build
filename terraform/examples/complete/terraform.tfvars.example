@@ -1,0 +1,14 @@
+region                 = "ap-south-1"
+environment            = "prod" # nonprod = SQL 2022 Web, prod = SQL 2022 Standard
+artifact_bucket        = "tvx-mssql-li-setup"
+instance_name          = "SQLPRD01"
+subnet_id              = "subnet-0123456789abcdef0"
+security_group_ids     = ["sg-0123456789abcdef0"]
+instance_profile_name  = "ec2-sqlserver-profile"
+instance_role_name     = "ec2-sqlserver-role"
+sql_service_secret_arn = "arn:aws:secretsmanager:ap-south-1:111122223333:secret:sql/svc_sqlprd-AbCdEf"
+sysadmin_accounts      = ["CORP\\SQL-DBA-Admins"]
+tags = {
+  Environment = "prod"
+  Owner       = "dba-team"
+}
